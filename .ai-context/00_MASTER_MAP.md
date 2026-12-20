@@ -1,4 +1,4 @@
-# Project Master Map — `khalilAPP-main`
+# Project Master Map — `khlilAPPedits`
 
 > **Stack:** Next.js, React, Three.js, GSAP, TypeScript, GitHub Actions
 > **Scale:** `34` files · `5013` LOC · **Languages:** ts 68%, css 31%
@@ -25,6 +25,7 @@
 **Conventions:**
 - UI component files are PascalCase (e.g. `InvoiceTable.tsx`).
 - Tests (1 files) are mostly in dedicated test folders — e.g. `test/rules.test.ts`.
+- Commits follow Conventional Commits: `feat(scope): ...`, `fix(scope): ...`, `refactor: ...`.
 
 **Pattern exemplars (copy their style for new code in that layer):** Frontend / UI: `components/LimitsPanel.tsx` · Utils / Scripts / Tests: `lib/rules.ts`
 
