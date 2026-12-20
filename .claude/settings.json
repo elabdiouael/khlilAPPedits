@@ -1,0 +1,21 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && (git config --get core.hooksPath >/dev/null 2>&1 || git config core.hooksPath .githooks 2>/dev/null); (python3 scripts/generate_ai_context.py --quiet --hint || python scripts/generate_ai_context.py --quiet --hint) 2>/dev/null || true",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(python3 scripts/generate_ai_context.py:*)",
+      "Bash(python scripts/generate_ai_context.py:*)"
+    ]
+  }
+}

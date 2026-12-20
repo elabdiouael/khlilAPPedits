@@ -1,0 +1,46 @@
+name: AI Context Map
+
+on:
+  push:
+    branches: [main, master, develop]
+    paths-ignore:
+      - ".ai-context/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ai-context-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    if: >-
+      github.actor != 'github-actions[bot]' &&
+      !contains(github.event.head_commit.message, '[skip ci]')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 300
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate AI context map
+        run: python3 scripts/generate_ai_context.py --no-cache --tracked-only
+
+      - name: Commit & push if changed
+        run: |
+          if [ -n "$(git status --porcelain .ai-context)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .ai-context
+            git commit -m "chore(ai-context): refresh project map [skip ci]"
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          else
+            echo "Map already up to date."
+          fi

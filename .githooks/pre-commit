@@ -1,0 +1,13 @@
+#!/bin/sh
+# ai-context: refresh .ai-context/ before every commit (you or any AI agent),
+# so the map is always pushed together with the code. Never blocks a commit.
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+cd "$ROOT" || exit 0
+[ -f scripts/generate_ai_context.py ] || exit 0
+for PY in python3 python py; do
+  if command -v "$PY" >/dev/null 2>&1 && "$PY" -c "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)" >/dev/null 2>&1; then
+    "$PY" scripts/generate_ai_context.py --quiet --tracked-only && git add .ai-context
+    break
+  fi
+done
+exit 0
