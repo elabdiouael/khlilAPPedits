@@ -1122,10 +1122,59 @@ dd span {
   opacity: 0.45;
 }
 
+.limits-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 32px;
+  margin-bottom: 18px;
+}
+
+.choice {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.choice-options {
+  display: flex;
+  padding: 4px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.choice-options button {
+  position: relative;
+  flex: 1;
+  min-height: 44px;
+  padding: 4px 18px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color 200ms;
+}
+
+.choice-options button[aria-pressed="true"] {
+  color: #fff;
+}
+
+.choice-options button:hover:not([aria-pressed="true"]) {
+  color: var(--cover);
+}
+
 .limits-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
+}
+
+.limits-grid[data-exact="true"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .limits-grid label {
@@ -1460,7 +1509,12 @@ dd span {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .limits-grid {
+  .choice {
+    flex: 1 1 240px;
+  }
+
+  .limits-grid,
+  .limits-grid[data-exact="true"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

@@ -1,3 +1,7 @@
+/** File types the result may have. "any" lets the tool pick between JPG and PNG. */
+export const FORMATS = ["jpg", "png", "any"] as const;
+export type Format = (typeof FORMATS)[number];
+
 /** Limits an output image has to meet. Every field can be changed by the person. */
 export type Limits = {
   minWidth: number;
@@ -6,6 +10,7 @@ export type Limits = {
   maxHeight: number;
   /** Decimal kilobytes (1 KB = 1000 bytes). */
   maxKB: number;
+  format: Format;
 };
 
 /** The portal's published limits for the passport attachment. */
@@ -16,6 +21,7 @@ export const DEFAULT_LIMITS: Limits = {
   maxHeight: 2000,
   // Decimal megabyte: stays valid whether the portal counts 1,000,000 or 1,048,576.
   maxKB: 1000,
+  format: "any",
 };
 
 export const BOUNDS = { minPx: 16, maxPx: 8000, minKB: 20, maxKB: 50_000 } as const;
@@ -45,6 +51,12 @@ export function checkLimits(l: Limits): LimitErrors {
 }
 
 export const isUsable = (l: Limits) => Object.keys(checkLimits(l)).length === 0;
+
+/** One exact size rather than a range. */
+export const isExact = (l: Limits) => l.minWidth === l.maxWidth && l.minHeight === l.maxHeight;
+
+export const allowsFormat = (extension: "jpg" | "png", { format }: Limits) =>
+  format === "any" || format === extension;
 
 export type Fit = {
   /** Final image size. */

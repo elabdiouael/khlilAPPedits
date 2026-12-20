@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_LIMITS as LIMITS, checkLimits, fitSize, meetsLimits, type Limits } from "../lib/rules.ts";
+import { DEFAULT_LIMITS as LIMITS, allowsFormat, checkLimits, fitSize, isExact, meetsLimits, type Limits } from "../lib/rules.ts";
 
 test("every input size lands inside the limits", () => {
   for (const w of [1, 50, 399, 400, 777, 1200, 1201, 4032, 12000])
@@ -29,7 +29,7 @@ test("extreme shapes are padded, never stretched", () => {
 });
 
 test("custom limits are respected", () => {
-  const custom: Limits = { minWidth: 600, maxWidth: 800, minHeight: 300, maxHeight: 600, maxKB: 300 };
+  const custom: Limits = { minWidth: 600, maxWidth: 800, minHeight: 300, maxHeight: 600, maxKB: 300, format: "any" };
   for (const [w, h] of [[4032, 3024], [3024, 4032], [500, 500], [8000, 200]]) {
     const f = fitSize(w, h, custom);
     assert.ok(f.width >= 600 && f.width <= 800 && f.height >= 300 && f.height <= 600, `${w}x${h}`);
@@ -43,4 +43,24 @@ test("contradictory or empty limits are refused", () => {
   assert.ok(checkLimits({ ...LIMITS, minWidth: 1300 }).maxWidth);
   assert.ok(checkLimits({ ...LIMITS, maxHeight: NaN }).maxHeight);
   assert.ok(checkLimits({ ...LIMITS, maxKB: 5 }).maxKB);
+});
+
+test("an exact size is always met, and never by stretching", () => {
+  const exact: Limits = { ...LIMITS, minWidth: 600, maxWidth: 600, minHeight: 800, maxHeight: 800 };
+  assert.equal(isExact(exact), true);
+  assert.equal(isExact(LIMITS), false);
+  assert.deepEqual(checkLimits(exact), {});
+  for (const [w, h] of [[4032, 3024], [3024, 4032], [600, 800], [100, 100], [8000, 200]]) {
+    const f = fitSize(w, h, exact);
+    assert.deepEqual([f.width, f.height], [600, 800], `${w}x${h}`);
+    const scale = Math.min(600 / w, 800 / h);
+    assert.ok(Math.abs(f.drawWidth - w * scale) <= 1 && Math.abs(f.drawHeight - h * scale) <= 1, `${w}x${h}`);
+  }
+});
+
+test("the chosen image type decides which files are accepted", () => {
+  assert.equal(allowsFormat("jpg", { ...LIMITS, format: "jpg" }), true);
+  assert.equal(allowsFormat("png", { ...LIMITS, format: "jpg" }), false);
+  assert.equal(allowsFormat("jpg", { ...LIMITS, format: "png" }), false);
+  assert.ok(allowsFormat("jpg", LIMITS) && allowsFormat("png", LIMITS));
 });

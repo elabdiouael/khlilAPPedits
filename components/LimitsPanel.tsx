@@ -3,29 +3,55 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { useT } from "../lib/i18n";
-import { pop, rise, stagger } from "../lib/motion";
-import { DEFAULT_LIMITS, checkLimits, isUsable, type LimitError, type Limits } from "../lib/rules";
+import { pop, rise, spring, stagger } from "../lib/motion";
+import {
+  DEFAULT_LIMITS,
+  FORMATS,
+  checkLimits,
+  isExact,
+  isUsable,
+  type Format,
+  type LimitError,
+  type Limits,
+} from "../lib/rules";
 import AnimatedWords, { split } from "./AnimatedWords";
 import Frame from "./Frame";
 
 const STORAGE_KEY = "limits";
 
-type Drafts = Record<keyof Limits, string>;
+type LimitKey = Exclude<keyof Limits, "format">;
+type FieldKey = LimitKey | "width" | "height";
+/** Exact size and range are kept side by side, so switching between them loses nothing. */
+type Drafts = Record<FieldKey, string> & { exact: boolean; format: Format };
 
-const toDrafts = (l: Limits): Drafts => ({
-  minWidth: String(l.minWidth),
-  maxWidth: String(l.maxWidth),
-  minHeight: String(l.minHeight),
-  maxHeight: String(l.maxHeight),
-  maxKB: String(l.maxKB),
-});
+/** Where the exact size starts: the proportions of a passport page. */
+const EXACT_START = { width: "1200", height: "850" };
+
+const toDrafts = (l: Limits): Drafts => {
+  const exact = isExact(l);
+  const range = exact ? DEFAULT_LIMITS : l;
+  return {
+    exact,
+    width: exact ? String(l.minWidth) : EXACT_START.width,
+    height: exact ? String(l.minHeight) : EXACT_START.height,
+    minWidth: String(range.minWidth),
+    maxWidth: String(range.maxWidth),
+    minHeight: String(range.minHeight),
+    maxHeight: String(range.maxHeight),
+    maxKB: String(l.maxKB),
+    format: l.format,
+  };
+};
+
+const toNumber = (s: string) => Number(s.trim() || NaN);
 
 const parse = (d: Drafts): Limits => ({
-  minWidth: Number(d.minWidth.trim() || NaN),
-  maxWidth: Number(d.maxWidth.trim() || NaN),
-  minHeight: Number(d.minHeight.trim() || NaN),
-  maxHeight: Number(d.maxHeight.trim() || NaN),
-  maxKB: Number(d.maxKB.trim() || NaN),
+  minWidth: toNumber(d.exact ? d.width : d.minWidth),
+  maxWidth: toNumber(d.exact ? d.width : d.maxWidth),
+  minHeight: toNumber(d.exact ? d.height : d.minHeight),
+  maxHeight: toNumber(d.exact ? d.height : d.maxHeight),
+  maxKB: toNumber(d.maxKB),
+  format: d.format,
 });
 
 /** Arabic-Indic and Persian digits, as typed on an Arabic keyboard, become 0–9. */
@@ -45,8 +71,10 @@ export function useLimits() {
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as Limits | null;
-      if (saved && isUsable(saved)) {
+      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as Partial<Limits> | null;
+      // Limits saved before the image type existed have no format.
+      const saved = stored && { ...DEFAULT_LIMITS, ...stored };
+      if (saved && isUsable(saved) && FORMATS.includes(saved.format)) {
         setLimits(saved);
         setDrafts(toDrafts(saved));
       }
@@ -55,8 +83,8 @@ export function useLimits() {
     }
   }, []);
 
-  const update = (key: keyof Limits, value: string) => {
-    const next = { ...drafts, [key]: value };
+  const change = (patch: Partial<Drafts>) => {
+    const next = { ...drafts, ...patch };
     setDrafts(next);
     const parsed = parse(next);
     if (isUsable(parsed)) {
@@ -69,6 +97,10 @@ export function useLimits() {
     }
   };
 
+  const update = (key: FieldKey, value: string) => change({ [key]: value });
+  const setExact = (exact: boolean) => change({ exact });
+  const setFormat = (format: Format) => change({ format });
+
   const reset = () => {
     setDrafts(toDrafts(DEFAULT_LIMITS));
     setLimits(DEFAULT_LIMITS);
@@ -77,26 +109,68 @@ export function useLimits() {
     } catch {}
   };
 
-  return { limits, drafts, update, reset };
+  return { limits, drafts, update, setExact, setFormat, reset };
 }
 
-const FIELDS: { key: keyof Limits; unit: string }[] = [
-  { key: "minWidth", unit: "px" },
-  { key: "maxWidth", unit: "px" },
-  { key: "minHeight", unit: "px" },
-  { key: "maxHeight", unit: "px" },
-  { key: "maxKB", unit: "KB" },
+type Field = { key: FieldKey; unit: string; axis: "width" | "height" | "size" };
+
+const SIZE: Field = { key: "maxKB", unit: "KB", axis: "size" };
+const EXACT_FIELDS: Field[] = [
+  { key: "width", unit: "px", axis: "width" },
+  { key: "height", unit: "px", axis: "height" },
+  SIZE,
 ];
+const RANGE_FIELDS: Field[] = [
+  { key: "minWidth", unit: "px", axis: "width" },
+  { key: "maxWidth", unit: "px", axis: "width" },
+  { key: "minHeight", unit: "px", axis: "height" },
+  { key: "maxHeight", unit: "px", axis: "height" },
+  SIZE,
+];
+
+function Choice<T extends string>({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <motion.div className="choice" role="group" aria-labelledby={id} variants={rise}>
+      <span id={id}>{label}</span>
+      <div className="choice-options">
+        {options.map((o) => (
+          <button key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onChange(o.value)}>
+            {value === o.value && <motion.span layoutId={`${id}-pill`} className="pill" transition={spring} />}
+            <span className="label">{o.label}</span>
+          </button>
+        ))}
+      </div>
+    </motion.div>
+  );
+}
 
 export default function LimitsPanel({
   drafts,
   update,
+  setExact,
+  setFormat,
   reset,
-}: Pick<ReturnType<typeof useLimits>, "drafts" | "update" | "reset">) {
+}: Omit<ReturnType<typeof useLimits>, "limits">) {
   const { t } = useT();
+  // A half-typed number is not a mistake yet: its message waits until the field is left.
+  const [editing, setEditing] = useState<Field["axis"] | null>(null);
   const errors = checkLimits(parse(drafts));
   const message = (e: LimitError) =>
     e.kind === "range" ? t.errRange(e.min, e.max) : e.kind === "widthOrder" ? t.errWidthOrder : t.errHeightOrder;
+  const errorFor = ({ key, axis }: Field) =>
+    axis === editing ? undefined : errors[key === "width" ? "minWidth" : key === "height" ? "minHeight" : key];
   const isDefault = same(parse(drafts), DEFAULT_LIMITS);
 
   return (
@@ -116,41 +190,71 @@ export default function LimitsPanel({
           {t.limitsReset}
         </button>
       </motion.div>
-      <div className="limits-grid">
-        {FIELDS.map(({ key, unit }) => (
-          <motion.label key={key} variants={rise}>
-            {t[key]}
-            <span className="field" dir="ltr">
-              <input
-                type="text"
-                inputMode="numeric"
-                value={drafts[key]}
-                aria-invalid={!!errors[key]}
-                aria-describedby={errors[key] ? `${key}-error` : undefined}
-                onChange={(e) => update(key, toLatinDigits(e.target.value).replace(/[^0-9]/g, ""))}
-              />
-              <span>{unit}</span>
-            </span>
-            <AnimatePresence>
-              {errors[key] && (
-                <motion.span
-                  key="error"
-                  className="field-error"
-                  id={`${key}-error`}
-                  variants={pop}
-                  initial="hidden"
-                  animate="show"
-                  exit="exit"
-                >
-                  {message(errors[key])}
-                </motion.span>
-              )}
-            </AnimatePresence>
-          </motion.label>
-        ))}
+      <div className="limits-choices">
+        <Choice
+          id="size-mode"
+          label={t.sizeMode}
+          value={drafts.exact ? "exact" : "range"}
+          options={[
+            { value: "exact", label: t.exactSize },
+            { value: "range", label: t.sizeRange },
+          ]}
+          onChange={(v) => setExact(v === "exact")}
+        />
+        <Choice
+          id="image-type"
+          label={t.imageType}
+          value={drafts.format}
+          options={FORMATS.map((f) => ({ value: f, label: f === "any" ? t.allFormats : f.toUpperCase() }))}
+          onChange={setFormat}
+        />
+      </div>
+      <div className="limits-grid" data-exact={drafts.exact}>
+        {(drafts.exact ? EXACT_FIELDS : RANGE_FIELDS).map((field) => {
+          const { key, unit, axis } = field;
+          const error = errorFor(field);
+          return (
+            <motion.label key={key} variants={rise}>
+              {t[key]}
+              <span className="field" dir="ltr">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={5}
+                  value={drafts[key]}
+                  aria-invalid={!!error}
+                  aria-describedby={error ? `${key}-error` : undefined}
+                  onFocus={() => setEditing(axis)}
+                  onBlur={() => setEditing(null)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                  onChange={(e) => update(key, toLatinDigits(e.target.value).replace(/[^0-9]/g, ""))}
+                />
+                <span>{unit}</span>
+              </span>
+              <AnimatePresence>
+                {error && (
+                  <motion.span
+                    key="error"
+                    className="field-error"
+                    id={`${key}-error`}
+                    variants={pop}
+                    initial="hidden"
+                    animate="show"
+                    exit="exit"
+                  >
+                    {message(error)}
+                  </motion.span>
+                )}
+              </AnimatePresence>
+            </motion.label>
+          );
+        })}
       </div>
       <motion.p className="limits-note" variants={rise}>
-        <bdi dir="ltr">1000 KB = 1 MB</bdi>. {t.limitsNote}
+        <bdi dir="ltr">1000 KB = 1 MB</bdi>. {t.limitsNote} {drafts.format === "any" && t.allFormatsNote}
       </motion.p>
     </motion.section>
   );

@@ -14,7 +14,7 @@ import {
 } from "../lib/image";
 import { LangSwitch, useT, type Dict } from "../lib/i18n";
 import { pop, rise, spring, stagger, swap } from "../lib/motion";
-import type { Limits } from "../lib/rules";
+import { isExact, type Limits } from "../lib/rules";
 import { detectPlatform, shareImage, shareableFile, type Platform } from "../lib/save";
 import AnimatedWords, { split } from "./AnimatedWords";
 import CornerEditor from "./CornerEditor";
@@ -35,9 +35,9 @@ const isFull = (quad: Quad) => quad.every((p, i) => p.x === FULL[i].x && p.y ===
 
 function warningsFor(result: Result, limits: Limits, t: Dict): string[] {
   const list: string[] = [];
-  if (!result.fits) list.push(t.notFit(limits.maxKB));
+  if (!result.fits) list.push(limits.format === "png" ? t.notFitPng(limits.maxKB) : t.notFit(limits.maxKB));
   if (result.upscaled) list.push(t.upscaled);
-  if (result.padded) list.push(t.padded);
+  if (result.padded) list.push(isExact(limits) ? t.paddedExact : t.padded);
   if (result.quality.blurry) list.push(t.blurry);
   if (result.quality.glare) list.push(t.glare);
   if (result.quality.dark) list.push(t.dark);
@@ -48,7 +48,7 @@ type Mode = "single" | "folder";
 
 export default function PassportTool() {
   const { t, lang } = useT();
-  const { limits, drafts, update, reset } = useLimits();
+  const { limits, drafts, update, setExact, setFormat, reset } = useLimits();
   const [mode, setMode] = useState<Mode>("single");
 
   return (
@@ -87,7 +87,7 @@ export default function PassportTool() {
           ))}
         </motion.div>
 
-        <LimitsPanel drafts={drafts} update={update} reset={reset} />
+        <LimitsPanel drafts={drafts} update={update} setExact={setExact} setFormat={setFormat} reset={reset} />
 
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={mode} variants={swap} initial="hidden" animate="show" exit="exit">
@@ -274,10 +274,10 @@ function SingleTool({ limits }: { limits: Limits }) {
             </div>
 
             <dl>
-              <Measure name={t.width} value={result && <><CountUp value={result.width} /> px</>} rule={t.range(limits.minWidth, limits.maxWidth)} />
-              <Measure name={t.height} value={result && <><CountUp value={result.height} /> px</>} rule={t.range(limits.minHeight, limits.maxHeight)} />
+              <Measure name={t.width} value={result && <><CountUp value={result.width} /> px</>} rule={sizeRule(limits.minWidth, limits.maxWidth, t)} />
+              <Measure name={t.height} value={result && <><CountUp value={result.height} /> px</>} rule={sizeRule(limits.minHeight, limits.maxHeight, t)} />
               <Measure name={t.size} value={result && sizeValue(result.blob.size)} rule={t.upTo(limits.maxKB)} />
-              <Measure name={t.format} value={result && <strong>{result.extension.toUpperCase()}</strong>} rule={t.formats} />
+              <Measure name={t.format} value={result && <strong>{result.extension.toUpperCase()}</strong>} rule={limits.format === "any" ? t.formats : limits.format.toUpperCase()} />
             </dl>
 
             <SaveAction result={working ? null : result} working={working} />
@@ -302,6 +302,8 @@ function SingleTool({ limits }: { limits: Limits }) {
     </div>
   );
 }
+
+const sizeRule = (min: number, max: number, t: Dict) => (min === max ? t.exactly(min) : t.range(min, max));
 
 const sizeValue = (bytes: number) =>
   bytes >= 1_000_000 ? <strong>{formatBytes(bytes)}</strong> : <><CountUp value={Math.max(1, Math.round(bytes / 1000))} /> KB</>;

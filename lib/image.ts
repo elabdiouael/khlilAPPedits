@@ -1,4 +1,4 @@
-import { fitSize, maxBytes, meetsLimits, type Limits } from "./rules";
+import { allowsFormat, fitSize, maxBytes, meetsLimits, type Limits } from "./rules";
 
 export type Point = { x: number; y: number };
 /** Corners as fractions of the source: top-left, top-right, bottom-right, bottom-left. */
@@ -265,7 +265,32 @@ function toJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   );
 }
 
-async function encode(canvas: HTMLCanvasElement, limits: Limits) {
+function toPng(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("encode failed"))), "image/png"),
+  );
+}
+
+/** PNG has no quality setting, so only fewer pixels can make the file lighter. */
+async function encodePng(canvas: HTMLCanvasElement, limits: Limits) {
+  const budget = maxBytes(limits);
+  let current = canvas;
+  for (;;) {
+    const blob = await toPng(current);
+    const smallest = Math.max(limits.minWidth / current.width, limits.minHeight / current.height);
+    if (blob.size <= budget || smallest >= 1) return { blob, canvas: current };
+    const scale = Math.max(smallest, Math.min(0.95, Math.sqrt(budget / blob.size) * 0.97));
+    // Always from the full-size picture: repeated resampling would soften the print.
+    const ratio = (current.width * scale) / canvas.width;
+    current = resample(
+      canvas, 0, 0, canvas.width, canvas.height,
+      Math.max(limits.minWidth, Math.floor(canvas.width * ratio)),
+      Math.max(limits.minHeight, Math.floor(canvas.height * ratio)),
+    );
+  }
+}
+
+async function encodeJpeg(canvas: HTMLCanvasElement, limits: Limits) {
   const budget = maxBytes(limits);
   let current = canvas;
   for (;;) {
@@ -372,12 +397,19 @@ export async function adapt(source: Source, quad: Quad, limits: Limits): Promise
   const { canvas: src, file } = source;
   const isFull = quad.every((p, i) => p.x === FULL[i].x && p.y === FULL[i].y);
 
-  if (isFull && source.reusable && meetsLimits(source.width, source.height, file.size, limits)) {
+  const original = sniff(new Uint8Array(await file.slice(0, 12).arrayBuffer())) === "png" ? "png" : "jpg";
+
+  if (
+    isFull &&
+    source.reusable &&
+    allowsFormat(original, limits) &&
+    meetsLimits(source.width, source.height, file.size, limits)
+  ) {
     return {
       blob: file,
       width: source.width,
       height: source.height,
-      extension: sniff(new Uint8Array(await file.slice(0, 12).arrayBuffer())) === "png" ? "png" : "jpg",
+      extension: original,
       untouched: true,
       fits: true,
       upscaled: false,
@@ -408,12 +440,13 @@ export async function adapt(source: Source, quad: Quad, limits: Limits): Promise
     final = page.canvas;
   }
 
-  const encoded = await encode(final, limits);
+  const extension = limits.format === "png" ? "png" : "jpg";
+  const encoded = await (extension === "png" ? encodePng : encodeJpeg)(final, limits);
   return {
     blob: encoded.blob,
     width: encoded.canvas.width,
     height: encoded.canvas.height,
-    extension: "jpg",
+    extension,
     untouched: false,
     fits: meetsLimits(encoded.canvas.width, encoded.canvas.height, encoded.blob.size, limits),
     upscaled: fit.upscaled,
